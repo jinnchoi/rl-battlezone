@@ -23,13 +23,16 @@
 
 ## 0. 5분 재현 (학습 없이 결과 확인)
 
-**모델 체크포인트**: [`results/models/`](results/models/) — 학습을 마친 모델 12개 (Stable-Baselines3 `.zip`, 신경망 가중치 포함)
+**모델 체크포인트**: [`results/models/`](results/models/) — 학습을 마친 모델 27개 (Stable-Baselines3 `.zip`, 신경망 가중치 포함)
 
 | 파일 | 내용 |
 | :--- | :--- |
-| `ppo_clean_s{0,1,2}.zip` / `ppo_dr_s{0,1,2}.zip` | PPO, 깨끗한 화면 학습 / 도메인 랜덤화 학습 |
-| `qrdqn_clean_s{0,1}.zip` / `qrdqn_dr_s{0,1}.zip` | QR-DQN, 깨끗한 화면 / 도메인 랜덤화 |
-| `dqn_clean_s{0,1}.zip` | DQN, 깨끗한 화면 |
+| `ppo_clean_s{0..4}.zip` | PPO, 깨끗한 화면 학습 (시드 5개) |
+| `ppo_dr_s{0..4}.zip` | PPO, 도메인 랜덤화 (깨끗한 화면 3%) |
+| `ppo_dr50_s{0..4}.zip` | PPO, 도메인 랜덤화 (깨끗한 화면 50%) |
+| `dqn_clean_s{0..4}.zip` | DQN, 깨끗한 화면 |
+| `qrdqn_clean_s{0..4}.zip` | QR-DQN, 깨끗한 화면 |
+| `qrdqn_dr_s{0,1}.zip` | QR-DQN, 도메인 랜덤화 (본 실험만) |
 
 (학습 중 50만 스텝마다 저장한 중간 체크포인트는 용량(약 1.5GB) 때문에 저장소에서 제외)
 
@@ -346,7 +349,7 @@ python -m scripts.eval_eps                             # 가치기반 모델 ε=
 python -m scripts.plot                                 # 그림·표 생성
 python -m scripts.progress                             # (실행 중) 진행 상황 확인
 ```
-개별 실행: `python -m agents.train --algo {dqn,qrdqn,ppo} --obs {clean,dr} --seed N`, `python -m scripts.evaluate --model results/models/<이름>.zip`
+개별 실행: `python -m agents.train --algo {dqn,qrdqn,ppo} --obs {clean,dr,dr50} --seed N`, `python -m scripts.evaluate --model results/models/<이름>.zip`
 
 ## 8. 저장소 구조
 
@@ -355,7 +358,7 @@ envs/      [환경]     degradation.py(열화 5종·DR·평가 조건), factory.
 agents/    [에이전트] train.py (DQN, QR-DQN, PPO)
 scripts/   run_all.py·run_followup.py·run_followup2.py(자동 실행), evaluate.py, eval_eps.py,
            random_baseline.py, plot.py, demo.py, progress.py
-results/   models/(최종 모델 12개), eval/(게임별 평가 csv), eval_eps005/(가치기반 ε=0.05 평가),
+results/   models/(최종 모델 27개), eval/(게임별 평가 csv), eval_eps005/(가치기반 ε=0.05 평가),
            logs/(학습 기록: Monitor csv, run_info.json), figures/, results_table.md
 media/     시연 GIF
 docs/      연구 계획 및 과정 기록
