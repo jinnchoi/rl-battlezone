@@ -37,6 +37,10 @@ KIND_NAME = {"noise": "Noise (σ)", "blur": "Blur (σ px)", "occlusion": "Occlus
 METHOD_ORDER = [("ppo", "clean"), ("ppo", "dr"), ("ppo", "dr50"), ("qrdqn", "clean"), ("qrdqn", "dr"),
                 ("dqn", "clean"), ("dqn", "dr")]
 OBS_NAME = {"clean": "clean", "dr": "DR", "dr50": "DR50"}
+# 방법(알고리즘 × 학습 방식)마다 고유 색 — 모든 그림에서 같은 방법은 같은 색 (검증된 기본 팔레트 순서)
+METHOD_COLOR = {("ppo", "clean"): "#257de0", ("ppo", "dr"): "#f47230", ("ppo", "dr50"): "#00b894",
+                ("qrdqn", "clean"): "#f2a600", ("qrdqn", "dr"): "#6a4ce2",
+                ("dqn", "clean"): "#008a17", ("dqn", "dr"): "#ee7fac"}
 OBS_STYLE = {"clean": ("--", "s"), "dr": ("-", "o"), "dr50": ("-.", "^")}
 
 plt.rcParams.update({
@@ -53,7 +57,8 @@ def label(algo: str, obs: str) -> str:
 
 def style(algo: str, obs: str) -> dict:
     ls, mk = OBS_STYLE.get(obs, ("-", "o"))
-    return dict(color=ALGO_COLOR[algo], linestyle=ls, marker=mk, linewidth=2, markersize=6)
+    return dict(color=METHOD_COLOR.get((algo, obs), ALGO_COLOR[algo]), linestyle=ls, marker=mk,
+                linewidth=2, markersize=6)
 
 
 # ---------------------------------------------------------------------------
@@ -174,7 +179,7 @@ def fig2_bars(df: pd.DataFrame, key: str, thr: int):
     x = np.arange(len(rows))
     w = 0.38
     for i, (name, m, cm, cs, tm, ts) in enumerate(rows):
-        col = GRAY if m is None else ALGO_COLOR[m[0]]
+        col = GRAY if m is None else METHOD_COLOR.get(m, ALGO_COLOR[m[0]])
         hatch = "//" if (m is not None and m[1] == "clean") else (".." if (m is not None and m[1] == "dr50") else None)
         ax.bar(i - w / 2, cm * 100, w - 0.03, yerr=cs * 100, color=col, alpha=0.45, hatch=hatch,
                edgecolor="white", linewidth=0, capsize=3, error_kw=dict(ecolor=TEXT2, lw=1))
@@ -358,6 +363,45 @@ def fig6_seed_spread(df: pd.DataFrame, key: str, thr: int):
     plt.close(fig)
 
 
+def fig7_ppo_levels(df: pd.DataFrame, key: str, thr: int, ms=None, title=None, fname="fig7_ppo_by_degradation.png"):
+    """방법별 열화 종류별 성공률: 선 = 시드 평균, 음영 = 시드 간 ±1 표준편차"""
+    ms = ppo_methods(df) if ms is None else [m for m in ms if m in methods_present(df)]
+    if len(ms) < 2:
+        return
+    fig, axes = plt.subplots(1, len(KINDS) + 1, figsize=(20, 3.9), sharey=True)
+    for ax, kind in zip(axes, KINDS + ["combo"]):
+        if kind == "combo":
+            conds, xt = ["clean", "combo"], ["clean", "combined"]
+        else:
+            conds = ["clean"] + [f"{kind}{i}" for i in (1, 2, 3)]
+            xt = ["clean"] + [f"{v:g}" for v in LEVELS[kind]]
+        x = np.arange(len(conds))
+        for algo, obs in ms:
+            vals = [seed_values(df, algo, obs, key, [c]) for c in conds]
+            mean = np.array([v.mean() for v in vals])
+            sd = np.array([v.std(ddof=1) if len(v) > 1 else 0 for v in vals])
+            st = style(algo, obs)
+            n = len(vals[0])
+            ax.plot(x, mean, label=f"{label(algo, obs)} (n={n})", **st)
+            ax.fill_between(x, np.clip(mean - sd, 0, 100), np.clip(mean + sd, 0, 100), color=st["color"],
+                            alpha=0.10 if obs != "dr50" else 0.14, linewidth=0)
+        if kind != "combo":
+            ax.axvspan(2.5, 3.5, color="#f2f2f2", zorder=0)
+            ax.text(3, 101, "OOD", ha="center", fontsize=8, color=TEXT2)
+        ax.set_xticks(x, xt)
+        ax.set_xlim(-0.3, len(conds) - 0.6)
+        ax.set_ylim(-3, 108)
+        ax.set_title(KIND_NAME.get(kind, "Combined (target)"), fontsize=10)
+        ax.grid(axis="x", visible=False)
+    axes[0].set_ylabel(f"Success rate (%)  [score ≥ {thr:,}]")
+    h, l = axes[0].get_legend_handles_labels()
+    fig.legend(h, l, loc="lower center", bbox_to_anchor=(0.5, -0.12), ncol=len(l), fontsize=9)
+    fig.suptitle(title or "Fig 7. PPO clean vs DR vs DR50 by degradation (line = seed mean, band = ±1 SD across seeds)",
+                 fontweight="bold", color=TEXT, y=1.03)
+    fig.savefig(os.path.join(FIG_DIR, fname))
+    plt.close(fig)
+
+
 def seed_table(df: pd.DataFrame, key: str, thr: int) -> list[str]:
     ms = ppo_methods(df)
     if not ms:
@@ -390,6 +434,105 @@ def seed_table(df: pd.DataFrame, key: str, thr: int) -> list[str]:
                 cells.append(f"{a.mean()-b.mean():+.0f} [{lo:+.0f}, {hi:+.0f}] · {above}/{len(a)}")
             out.append(f"| {label(algo, obs)} | " + " | ".join(cells) + " |")
         out.append("\n(CI가 0을 포함하지 않으면 시드를 바꿔도 같은 방향의 차이가 나올 가능성이 높다는 뜻. 시드 5개 수준의 작은 표본이므로 참고용)")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 열화 종류별 판정 (사전 계획 4-2절 기준)
+KIND_KO = {"noise": "노이즈", "blur": "흐림", "occlusion": "가림(연막)", "drop": "프레임 손실", "brightness": "조명 저하"}
+COMPARISONS = [(("ppo", "dr50"), ("ppo", "clean")), (("ppo", "dr"), ("ppo", "clean")), (("ppo", "dr50"), ("ppo", "dr"))]
+
+
+def verdict(a: np.ndarray, b: np.ndarray) -> tuple[float, tuple, int, str]:
+    """a 방법이 b 방법보다 나은가. 반환: (평균 차이 %p, CI, 같은 방향 시드 수, 판정)
+    확실: CI가 0을 포함하지 않고 같은 방향 시드가 80% 이상 / 경향: 같은 방향 시드가 60% 이상 / 그 외 차이 없음"""
+    d = a.mean() - b.mean()
+    lo, hi = boot_diff_ci(a, b)
+    if d == 0 or len(a) == 0:
+        return d, (lo, hi), 0, "차이 없음"
+    same = int((a > b.mean()).sum()) if d > 0 else int((a < b.mean()).sum())
+    excl = (lo > 0) or (hi < 0)
+    if excl and same >= 0.8 * len(a):
+        v = "확실"
+    elif same >= 0.6 * len(a):
+        v = "경향"
+    else:
+        v = "차이 없음"
+    return d, (lo, hi), same, v
+
+
+def degradation_groups():
+    g = [("clean 화면", ["clean"])]
+    for k in KINDS:
+        g.append((f"{KIND_KO[k]} 1·2단계", [f"{k}1", f"{k}2"]))
+        g.append((f"{KIND_KO[k]} 3단계(OOD)", [f"{k}3"]))
+    g.append(("복합 열화(T)", ["combo"]))
+    return g
+
+
+ALGO_METHODS = [("ppo", "clean"), ("dqn", "clean"), ("qrdqn", "clean")]
+ALGO_COMPARISONS = [(("ppo", "clean"), ("dqn", "clean")), (("ppo", "clean"), ("qrdqn", "clean")),
+                    (("dqn", "clean"), ("qrdqn", "clean"))]
+
+
+def verdict_tables(df: pd.DataFrame, key: str, thr: int, ms=None, comps=None, title=None, short=None) -> list[str]:
+    ms = ppo_methods(df) if ms is None else [m for m in ms if m in methods_present(df)]
+    if len(ms) < 2:
+        return []
+    short = short or (lambda m: OBS_NAME[m[1]])
+    comp_list = COMPARISONS if comps is None else comps
+    out = [title or f"\n## 열화 종류별 판정 — 어떤 열화에서 어떤 학습 방식이 나은가 (PPO, 기준 {thr:,}점)\n",
+           "시드 평균 성공률(%). 판정: **확실** = 시드 단위 95% CI가 0을 포함하지 않고 같은 방향 시드 80% 이상, "
+           "**경향** = 같은 방향 시드 60% 이상, 그 외 **차이 없음** (사전 계획 4-2절)\n"]
+    head = "| 조건 | " + " | ".join(f"{label(*m)} (n={len(seed_values(df, *m, key, ['clean']))})" for m in ms)
+    comps = [(a, b) for a, b in comp_list if a in ms and b in ms]
+    head += " | " + " | ".join(f"{short(a)} vs {short(b)}" for a, b in comps) + " |"
+    out.append(head)
+    out.append("|:---|" + ":---:|" * (len(ms) + len(comps)))
+    sentences = []
+    for gname, conds in degradation_groups():
+        row = [gname]
+        means = {}
+        for m in ms:
+            v = seed_values(df, *m, key, conds)
+            means[m] = v.mean()
+            row.append(f"{v.mean():.0f} ± {v.std(ddof=1) if len(v) > 1 else 0:.0f}")
+        parts = []
+        for a, b in comps:
+            va, vb = seed_values(df, *a, key, conds), seed_values(df, *b, key, conds)
+            d, (lo, hi), same, v = verdict(va, vb)
+            mark = {"확실": "**확실**", "경향": "경향", "차이 없음": "–"}[v]
+            row.append(f"{d:+.0f}%p [{lo:+.0f},{hi:+.0f}] {same}/{len(va)} {mark}")
+            if v != "차이 없음":
+                better, worse = (a, b) if d > 0 else (b, a)
+                clo, chi = (lo, hi) if d > 0 else (-hi, -lo)      # '나은 쪽 − 못한 쪽' 기준으로 부호 통일
+                floor = " ⚠ 둘 다 10% 미만(바닥 효과)" if max(va.mean(), vb.mean()) < 10 else ""
+                parts.append(f"{short(better)} > {short(worse)} {abs(d):.0f}%p "
+                             f"({'확실' if v == '확실' else '경향'}, CI [{clo:+.0f},{chi:+.0f}], {same}/{len(va)}){floor}")
+        out.append("| " + " | ".join(row) + " |")
+        best = max(means, key=means.get)
+        detail = "; ".join(parts) if parts else "방법 간 차이 없음"
+        sentences.append(f"- **{gname}** — 최고 {label(*best)} ({means[best]:.0f}%) · {detail}")
+    out.append("\n표의 비교 열: 평균 차이 %p [시드 단위 부트스트랩 95% CI] 같은 방향 시드 수 / 전체 시드 수\n")
+    out.append("### 판정 요약 (조건별 한 줄: 최고 방법 · 의미 있는 차이만)\n")
+    out.extend(sentences)
+    return out
+
+
+def per_seed_condition_table(df: pd.DataFrame, key: str, thr: int) -> list[str]:
+    """부록: PPO 방법별 · 시드별 · 열화 조건별 성공률 전체"""
+    ms = ppo_methods(df)
+    if not ms:
+        return []
+    groups = degradation_groups()
+    out = [f"\n## 부록: 열화 조건별 × 시드별 성공률 — PPO (%, 기준 {thr:,}점, 시드당 조건별 20게임)\n",
+           "| 방법 | 시드 | " + " | ".join(g for g, _ in groups) + " |", "|:---|:---:|" + ":---:|" * len(groups)]
+    for algo, obs in ms:
+        sub = df[(df.algo == algo) & (df.obs == obs)]
+        for sd in sorted(sub.seed.unique()):
+            ss = sub[sub.seed == sd]
+            cells = [f"{ss[ss.cond.isin(c)][key].mean()*100:.0f}" if ss.cond.isin(c).any() else "—" for _, c in groups]
+            out.append(f"| {label(algo, obs)} | {sd} | " + " | ".join(cells) + " |")
     return out
 
 
@@ -449,6 +592,8 @@ def tables(df: pd.DataFrame, key: str, thr: int, rule: str, greedy_vb: pd.DataFr
         out.append(f"| {label(algo, obs)} | " + " | ".join(cells) + " |")
 
     out.extend(seed_table(df, key, thr))
+    out.extend(verdict_tables(df, key, thr))
+    out.extend(per_seed_condition_table(df, key, thr))
 
     # 4) 조건별 전체
     conds = list(all_conditions().keys())
@@ -487,7 +632,17 @@ def main():
     fig3_levels(df, key, thr)
     fig4_heatmap(df)
     fig6_seed_spread(df, key, thr)
+    fig7_ppo_levels(df, key, thr)
     md = tables(df, key, thr, rule, greedy_vb)
+    # 알고리즘 간 비교: 모든 모델을 같은 방식(결정론적·탐욕)으로 평가한 결과를 주 결과로 사용 (사전 계획 4-3절)
+    greedy_all = _read(EVAL_DIR)
+    algo_ms = [m for m in ALGO_METHODS if m in methods_present(greedy_all)]
+    if len(algo_ms) >= 2:
+        fig7_ppo_levels(greedy_all, key, thr, ms=algo_ms, fname="fig8_algorithms_by_degradation.png",
+                        title="Fig 8. Algorithms trained on clean screens (all evaluated greedily) — line = seed mean, band = ±1 SD")
+        md += "\n".join(verdict_tables(
+            greedy_all, key, thr, ms=algo_ms, comps=ALGO_COMPARISONS, short=lambda m: ALGO_NAME[m[0]],
+            title=f"\n## 알고리즘 간 판정 — 어떤 열화에서 어떤 알고리즘이 나은가 (clean 학습, 모든 모델 결정론적 평가, 기준 {thr:,}점)\n")) + "\n"
     with open(os.path.join(ROOT, "results", "results_table.md"), "w", encoding="utf-8") as f:
         f.write(md)
     print(md)
