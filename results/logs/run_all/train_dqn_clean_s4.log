@@ -1,0 +1,4 @@
+A.L.E: Arcade Learning Environment (version 0.12.1+8a8fafb)
+[Powered by Stella]
+[start] dqn_clean_s4 | n_envs=1 | steps=2,000,000 | device=cuda
+[done] dqn_clean_s4: 2,000,000 steps, 174.9 min, 191 steps/s
