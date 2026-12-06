@@ -34,10 +34,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--episodes", type=int, default=10)
     ap.add_argument("--parallel", type=int, default=3)
-    ap.add_argument("--give-up-at", default="21:30", help="이 시각까지 학습이 안 끝난 모델은 건너뜀")
+    ap.add_argument("--wait-minutes", type=int, default=180, help="학습이 안 끝난 모델을 기다리는 최대 시간(분)")
     args = ap.parse_args()
-    hh, mm = map(int, args.give_up_at.split(":"))
-    give_up = dt.datetime.now().replace(hour=hh, minute=mm, second=0)
+    give_up = dt.datetime.now() + dt.timedelta(minutes=args.wait_minutes)
 
     os.makedirs(os.path.join(ROOT, OUT, "logs"), exist_ok=True)
     todo, running, done = list(TARGETS), {}, []
@@ -61,7 +60,7 @@ def main():
                 running[name] = (subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, env=env), log)
                 print(f"[{dt.datetime.now():%H:%M}] >> {name}")
         if todo and not running and dt.datetime.now() > give_up:
-            print(f"마감({args.give_up_at}) 경과 → 건너뜀: {todo}")
+            print(f"{args.wait_minutes}분 대기 후에도 준비되지 않아 건너뜀: {todo}")
             break
         time.sleep(15)
     print(f"[{dt.datetime.now():%H:%M}] 추가 평가 종료 → python -m scripts.plot")

@@ -1,14 +1,16 @@
-"""전체 실험 자동 실행기 (밤새 돌리기용).
+"""전체 실험 자동 실행기 (장시간 실행용).
 
-  python -m scripts.run_all                       # 기본: 마감선 20:00, 평가 축소 21:00
+  python -m scripts.run_all --off-slots 4         # 학습 12회 + 평가, 시각 제한 없음
+  python -m scripts.run_all --deadline HH:MM      # (선택) 학습 마감 시각 지정
   python -m scripts.run_all --dry-run             # 실행 계획만 출력
   python -m scripts.run_all --steps 1500000       # 학습량 축소
 
 동작
   - 학습 슬롯: PPO 1개(병렬 환경 8개 사용) + DQN 계열 3개를 동시에 실행
-  - 우선순위: PPO clean/DR → QR-DQN clean/DR → DQN clean
+  - 우선순위: PPO clean/DR → QR-DQN clean/DR → DQN clean, PPO 슬롯이 비면 PPO 시드 2 추가
   - 학습이 끝난 모델은 바로 평가 대기열로 → 평가 2개 동시 실행
-  - --deadline 시각이 되면 학습 중인 실행은 그 시점까지의 모델로 저장, 새 학습은 --no-start-after 이후 시작 안 함
+  - (선택) --deadline 시각이 되면 학습 중인 실행은 그때까지의 모델로 저장, --no-start-after 이후 새 학습 시작 안 함,
+    --shrink-eval-at 이후 평가는 10게임, --extra-before 이후엔 시드 추가 안 함
   - 로그: results/logs/run_all/*.log, 진행 상황: results/logs/run_all/status.txt
 """
 from __future__ import annotations
@@ -29,7 +31,9 @@ OFF_QUEUE = [("qrdqn", "clean", 0), ("qrdqn", "dr", 0), ("qrdqn", "clean", 1),
 EXTRA_QUEUE = [("ppo", "clean", 2), ("ppo", "dr", 2)]   # 시간이 남을 때만
 
 
-def at(hhmm: str) -> dt.datetime:
+def at(hhmm: str | None) -> dt.datetime | None:
+    if not hhmm:
+        return None
     hh, mm = map(int, hhmm.split(":"))
     now = dt.datetime.now()
     d = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
@@ -69,12 +73,12 @@ def main():
         pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--steps", type=int, default=2_000_000)
-    ap.add_argument("--deadline", default="20:00", help="학습 마감선")
-    ap.add_argument("--no-start-after", default="19:00", help="이 시각 이후엔 새 학습을 시작하지 않음")
-    ap.add_argument("--shrink-eval-at", default="21:00", help="이 시각 이후 시작하는 평가는 10게임")
+    ap.add_argument("--deadline", default=None, help="(선택) 학습 마감 시각 HH:MM")
+    ap.add_argument("--no-start-after", default=None, help="(선택) 이 시각 이후엔 새 학습을 시작하지 않음")
+    ap.add_argument("--shrink-eval-at", default=None, help="(선택) 이 시각 이후 시작하는 평가는 10게임")
     ap.add_argument("--off-slots", type=int, default=3)
     ap.add_argument("--eval-slots", type=int, default=2)
-    ap.add_argument("--extra-before", default="18:00", help="이 시각 전에 핵심 학습이 끝나면 시드 2 추가")
+    ap.add_argument("--extra-before", default=None, help="(선택) 이 시각 이후엔 PPO 시드 2를 추가하지 않음")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -84,12 +88,14 @@ def main():
 
     def train_job(a, o, s):
         name = f"{a}_{o}_s{s}"
-        return Job("train", name, [py, "-m", "agents.train", "--algo", a, "--obs", o, "--seed", str(s),
-                                   "--steps", str(args.steps), "--deadline", args.deadline])
+        cmd = [py, "-m", "agents.train", "--algo", a, "--obs", o, "--seed", str(s), "--steps", str(args.steps)]
+        if args.deadline:
+            cmd += ["--deadline", args.deadline]
+        return Job("train", name, cmd)
 
     def eval_job(name):
         algo = name.split("_")[0]
-        eps = 10 if (algo == "dqn" or dt.datetime.now() >= shrink) else 20
+        eps = 10 if (algo == "dqn" or (shrink and dt.datetime.now() >= shrink)) else 20
         return Job("eval", name, [py, "-m", "scripts.evaluate", "--model",
                                   os.path.join("results", "models", name + ".zip"),
                                   "--episodes", str(eps), "--n-envs", "6"])
@@ -98,8 +104,9 @@ def main():
     off_q = [train_job(*x) for x in OFF_QUEUE]
     eval_q = [Job("eval", "random", [py, "-m", "scripts.random_baseline", "--episodes", "20"])]
 
-    print(f"학습 {len(ppo_q) + len(off_q)}회 | {args.steps:,} 스텝 | 마감선 {deadline:%m/%d %H:%M} | "
-          f"새 학습 시작 마감 {no_start:%H:%M} | 평가 축소 {shrink:%H:%M}")
+    fmt = lambda d: d.strftime("%H:%M") if d else "없음"
+    print(f"학습 {len(ppo_q) + len(off_q) + len(EXTRA_QUEUE)}회(PPO 시드 2 포함) | {args.steps:,} 스텝 | "
+          f"마감 시각 {fmt(deadline)} | 새 학습 시작 마감 {fmt(no_start)} | 평가 축소 {fmt(shrink)}")
     if args.dry_run:
         for j in ppo_q + off_q + eval_q:
             print("  ", " ".join(j.cmd[1:]))
@@ -125,13 +132,13 @@ def main():
         n_eval = sum(1 for j in running if j.kind == "eval")
 
         # 2) 핵심 학습이 일찍 끝나면 시드 2 추가
-        if (not extra_added and not ppo_q and n_ppo == 0 and now < extra_before):
+        if (not extra_added and not ppo_q and n_ppo == 0 and (extra_before is None or now < extra_before)):
             ppo_q.extend(train_job(*x) for x in EXTRA_QUEUE)
             extra_added = True
-            print(f"[{now:%H:%M}] 시간 여유 → PPO 시드 2 추가")
+            print(f"[{now:%H:%M}] PPO 시드 2 추가")
 
         # 3) 빈 슬롯에 새 작업 시작
-        if now < no_start:
+        if no_start is None or now < no_start:
             if n_ppo < 1 and ppo_q:
                 j = ppo_q.pop(0); j.start(); running.append(j)
             while n_off < args.off_slots and off_q:

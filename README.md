@@ -1,7 +1,7 @@
 # 깨끗한 화면으로 배운 AI는 흐린 화면에서도 싸울 수 있는가?
 ### 시각 도메인 랜덤화를 이용한 관측 열화 강건성 연구 — Gymnasium Atari `ALE/BattleZone-v5`
 
-> 강화학습 Term Project · 연구계획서: [`docs/term_project_plan.md`](docs/term_project_plan.md)
+> 강화학습 Term Project · 연구 계획 및 과정 기록(환경 선정 경위, 설계 판단, 실패와 수정): [`docs/term_project_plan.md`](docs/term_project_plan.md)
 
 1인칭 전차 전투 게임 BattleZone에서 **깨끗한 화면으로만 학습한 정책**이 **노이즈·흐림·가림(연막)·프레임 손실·조명 저하**가 섞인 화면에서 얼마나 무너지는지 측정하고, 학습 때 화면 열화를 무작위로 섞는 **시각 도메인 랜덤화(DR)** 로 성능이 얼마나 유지되는지 DQN·QR-DQN·PPO에서 비교했습니다.
 
@@ -51,7 +51,7 @@ python -m scripts.demo --model results/models/ppo_clean_s0.zip --cond combo --ep
 | 시각 도메인 랜덤화 | 합성 데이터를 **다양한 품질로** 만들어 실제 데이터 분포를 덮는 전략 |
 | 전이 격차 | 외부에서 만든 모델을 실제 영상 환경에 가져갔을 때의 성능 하락 |
 
-강의(12/2)에서 Sim-to-Real의 대표 해법으로 소개된 도메인 랜덤화, 특히 영상 분야의 "리셋할 때마다 조명·배경을 바꿔 학습"하는 방법을 직접 검증하는 구성입니다.
+강의에서 Sim-to-Real의 대표 해법으로 소개된 도메인 랜덤화, 특히 영상 분야의 "리셋할 때마다 조명·배경을 바꿔 학습"하는 방법을 직접 검증하는 구성입니다.
 
 > ⚠️ Atari 화면에 인위적 열화를 입힌 **축소 모델**이며, 실제 영상의 열화 분포를 재현했다고 주장하지 않습니다.
 
@@ -156,7 +156,7 @@ $p(\xi)$: 리셋마다 열화 종류별로 확률 0.5로 켜고, 켜지면 강�
 | 2 | QR-DQN clean vs QR-DQN DR | 0, 1 |
 | 3 | DQN clean | 0, 1 |
 
-- 학습량: 실행당 **200만 에이전트 스텝 = 800만 프레임** (논문 표준 2억 프레임의 4%, 하루 안에 끝내기 위한 축소). 학습 마감 시각에 걸린 실행은 그 시점 모델을 쓰고 실제 학습량을 표에 적었습니다.
+- 학습량: 실행당 **200만 에이전트 스텝 = 800만 프레임** (논문 표준 2억 프레임의 4%, 제한된 계산 자원에 맞춘 축소). 학습 마감 시각에 걸린 실행은 그 시점 모델을 쓰고 실제 학습량을 표에 적었습니다.
 - 평가: 17개 조건 × 조건당 10~20게임 (PPO·QR-DQN 20게임, DQN 10게임). PPO는 결정론적 행동, DQN·QR-DQN은 ε=0.05.
 - 장비: Ryzen 9 5900X, RAM 32GB, RTX 3080 Ti.
 
@@ -273,7 +273,7 @@ scripts/   run_all.py(자동 실행), evaluate.py, eval_eps.py, random_baseline.
 results/   models/(최종 모델 12개), eval/(게임별 평가 csv), eval_eps005/(가치기반 ε=0.05 평가),
            logs/(학습 기록: Monitor csv, run_info.json), figures/, results_table.md
 media/     시연 GIF
-docs/      연구계획서
+docs/      연구 계획 및 과정 기록
 ```
 
 ## 참고문헌

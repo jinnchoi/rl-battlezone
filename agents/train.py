@@ -3,7 +3,7 @@
 예)
   python -m agents.train --algo ppo   --obs clean --seed 0
   python -m agents.train --algo ppo   --obs dr    --seed 0
-  python -m agents.train --algo qrdqn --obs clean --seed 0 --deadline 20:00
+  python -m agents.train --algo qrdqn --obs clean --seed 0 --deadline HH:MM   # 지정 시각에 중단·저장
   python -m agents.train --algo qrdqn --obs clean --bench          # 속도 측정 (5만 스텝)
 
 결과
@@ -59,7 +59,7 @@ ALGOS = {
 
 
 class StopAtDeadline(BaseCallback):
-    """벽시계 시각이 마감선을 넘으면 학습을 멈춘다 (일정 보호용)."""
+    """벽시계 시각이 마감선을 넘으면 학습을 멈추고 그때까지의 모델을 저장한다 (선택 기능)."""
 
     def __init__(self, deadline: dt.datetime | None):
         super().__init__()
@@ -75,7 +75,7 @@ class StopAtDeadline(BaseCallback):
 
 
 def parse_deadline(s: str | None) -> dt.datetime | None:
-    """'20:00' → 오늘(이미 지났으면 내일) 20:00"""
+    """'HH:MM' → 가장 가까운 미래의 해당 시각"""
     if not s:
         return None
     hh, mm = map(int, s.split(":"))
