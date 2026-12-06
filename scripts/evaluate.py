@@ -87,7 +87,9 @@ def main():
     if os.path.exists(out_csv):
         done_conds = set(pd.read_csv(out_csv)["cond"].unique())
 
-    for k, cname in enumerate(names):
+    order = list(conds.keys())
+    for cname in names:
+        k = order.index(cname)   # 조건별 평가 시드는 전체 조건 순서 기준 (--conds로 나눠 돌려도 같은 시드)
         if cname in done_conds:
             print(f"[skip] {meta['model']} / {cname} (이미 평가됨)")
             continue

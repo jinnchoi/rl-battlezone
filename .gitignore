@@ -7,3 +7,4 @@ results/logs/**/checkpoints/
 results/logs/**/tb_*/
 results/logs/*_bench/
 results/logs/*_quick/
+results/_tmp_parallel/
