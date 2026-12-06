@@ -1,0 +1,16 @@
+# PyTorch는 먼저 설치 (README 1절): 개발 환경 torch==2.10.0+cu126, Python 3.11.8, Windows 11
+# 아래는 개발 환경의 실제 버전 (pip freeze)
+gymnasium==1.4.0
+ale-py==0.12.1
+stable-baselines3==2.9.2
+sb3-contrib==2.9.2
+numpy==2.4.6
+opencv-python==5.1.0.95
+pandas==3.1.2
+matplotlib==3.11.2
+seaborn==0.13.2
+ImageIO==2.38.2
+tensorboard==2.22.0
+tqdm==4.70.1
+rich==15.0.0
+cloudpickle==3.1.3

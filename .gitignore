@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+rl-env/
+.venv/
+# 중간 체크포인트·TensorBoard는 용량이 커서 제외 (최종 모델은 results/models/에 포함)
+results/logs/**/checkpoints/
+results/logs/**/tb_*/
+results/logs/*_bench/
+results/logs/*_quick/

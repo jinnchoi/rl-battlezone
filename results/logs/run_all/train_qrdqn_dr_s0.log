@@ -1,0 +1,4 @@
+A.L.E: Arcade Learning Environment (version 0.12.1+8a8fafb)
+[Powered by Stella]
+[start] qrdqn_dr_s0 | n_envs=1 | steps=2,000,000 | device=cuda
+[done] qrdqn_dr_s0: 2,000,000 steps, 160.4 min, 208 steps/s

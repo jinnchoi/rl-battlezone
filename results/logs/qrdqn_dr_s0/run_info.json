@@ -1,0 +1,12 @@
+{
+  "algo": "qrdqn",
+  "obs": "dr",
+  "seed": 0,
+  "target_steps": 2000000,
+  "trained_steps": 2000000,
+  "stopped_by_deadline": false,
+  "n_envs": 1,
+  "minutes": 160.4,
+  "steps_per_sec": 207.8,
+  "finished_at": "2026-12-06T17:01:45"
+}

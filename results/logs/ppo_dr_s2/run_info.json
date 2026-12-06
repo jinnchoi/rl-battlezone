@@ -1,0 +1,12 @@
+{
+  "algo": "ppo",
+  "obs": "dr",
+  "seed": 2,
+  "target_steps": 2000000,
+  "trained_steps": 2000896,
+  "stopped_by_deadline": false,
+  "n_envs": 8,
+  "minutes": 39.4,
+  "steps_per_sec": 845.4,
+  "finished_at": "2026-12-06T18:32:10"
+}

@@ -1,0 +1,12 @@
+{
+  "algo": "dqn",
+  "obs": "clean",
+  "seed": 1,
+  "target_steps": 2000000,
+  "trained_steps": 2000000,
+  "stopped_by_deadline": false,
+  "n_envs": 1,
+  "minutes": 132.6,
+  "steps_per_sec": 251.3,
+  "finished_at": "2026-12-06T19:11:55"
+}

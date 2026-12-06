@@ -1,0 +1,5 @@
+19:23:11
+실행 중: ['eval:dqn_clean_s1']
+대기(학습): []
+대기(평가): []
+완료: ['eval:random', 'train:ppo_clean_s0', 'eval:ppo_clean_s0', 'train:ppo_dr_s0', 'eval:ppo_dr_s0', 'train:ppo_clean_s1', 'eval:ppo_clean_s1', 'train:qrdqn_clean_s1', 'train:qrdqn_clean_s0', 'train:qrdqn_dr_s1', 'train:qrdqn_dr_s0', 'eval:qrdqn_clean_s0', 'train:ppo_dr_s1', 'eval:qrdqn_clean_s1', 'eval:qrdqn_dr_s1', 'train:ppo_clean_s2', 'eval:qrdqn_dr_s0', 'eval:ppo_dr_s1', 'eval:ppo_clean_s2', 'train:ppo_dr_s2', 'eval:ppo_dr_s2', 'train:dqn_clean_s0', 'train:dqn_clean_s1', 'eval:dqn_clean_s0']
