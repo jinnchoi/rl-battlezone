@@ -34,8 +34,10 @@ ALGO_NAME = {"ppo": "PPO", "qrdqn": "QR-DQN", "dqn": "DQN"}
 GRAY, TEXT, TEXT2, GRID = "#8a8a8a", "#191919", "#666666", "#e6e6e6"
 KIND_NAME = {"noise": "Noise (σ)", "blur": "Blur (σ px)", "occlusion": "Occlusion (area)",
              "drop": "Frame drop (p)", "brightness": "Brightness (gain)"}
-METHOD_ORDER = [("ppo", "clean"), ("ppo", "dr"), ("qrdqn", "clean"), ("qrdqn", "dr"),
+METHOD_ORDER = [("ppo", "clean"), ("ppo", "dr"), ("ppo", "dr50"), ("qrdqn", "clean"), ("qrdqn", "dr"),
                 ("dqn", "clean"), ("dqn", "dr")]
+OBS_NAME = {"clean": "clean", "dr": "DR", "dr50": "DR50"}
+OBS_STYLE = {"clean": ("--", "s"), "dr": ("-", "o"), "dr50": ("-.", "^")}
 
 plt.rcParams.update({
     "font.size": 10, "axes.edgecolor": "#bbbbbb", "axes.labelcolor": TEXT2, "xtick.color": TEXT2,
@@ -46,12 +48,12 @@ plt.rcParams.update({
 
 
 def label(algo: str, obs: str) -> str:
-    return f"{ALGO_NAME.get(algo, algo)}-{'DR' if obs == 'dr' else 'clean'}"
+    return f"{ALGO_NAME.get(algo, algo)}-{OBS_NAME.get(obs, obs)}"
 
 
 def style(algo: str, obs: str) -> dict:
-    return dict(color=ALGO_COLOR[algo], linestyle="-" if obs == "dr" else "--",
-                marker="o" if obs == "dr" else "s", linewidth=2, markersize=6)
+    ls, mk = OBS_STYLE.get(obs, ("-", "o"))
+    return dict(color=ALGO_COLOR[algo], linestyle=ls, marker=mk, linewidth=2, markersize=6)
 
 
 # ---------------------------------------------------------------------------
@@ -173,7 +175,7 @@ def fig2_bars(df: pd.DataFrame, key: str, thr: int):
     w = 0.38
     for i, (name, m, cm, cs, tm, ts) in enumerate(rows):
         col = GRAY if m is None else ALGO_COLOR[m[0]]
-        hatch = None if (m is None or m[1] == "dr") else "//"
+        hatch = "//" if (m is not None and m[1] == "clean") else (".." if (m is not None and m[1] == "dr50") else None)
         ax.bar(i - w / 2, cm * 100, w - 0.03, yerr=cs * 100, color=col, alpha=0.45, hatch=hatch,
                edgecolor="white", linewidth=0, capsize=3, error_kw=dict(ecolor=TEXT2, lw=1))
         if not np.isnan(tm):
@@ -189,7 +191,9 @@ def fig2_bars(df: pd.DataFrame, key: str, thr: int):
     from matplotlib.patches import Patch
     ax.legend(handles=[Patch(color="#999999", alpha=0.45, label="evaluated on clean screen"),
                        Patch(color="#555555", label="evaluated on combined degradation (noise 20 + occlusion 20% + drop 0.2)"),
-                       Patch(facecolor="white", edgecolor="#777777", hatch="//", label="trained on clean screen (no hatch = trained with DR)")],
+                       Patch(facecolor="white", edgecolor="#777777", hatch="//", label="trained on clean screen"),
+                       Patch(facecolor="white", edgecolor="#777777", label="trained with DR (clean ~3%)"),
+                       Patch(facecolor="white", edgecolor="#777777", hatch="..", label="trained with DR50 (clean ~52%)")],
               loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=1, fontsize=8)
     fig.savefig(os.path.join(FIG_DIR, "fig2_clean_vs_combo.png"))
     plt.close(fig)
@@ -289,6 +293,107 @@ def fig5_examples():
 
 
 # ---------------------------------------------------------------------------
+# 시드 수준 분석: 게임을 모두 섞으면(풀링) 같은 시드의 게임끼리 닮은 점이 무시되어 신뢰구간이 과하게 좁아진다.
+# 그래서 '시드 하나 = 관측 하나'로 보고 평균·표준편차·부트스트랩 CI를 따로 계산한다.
+LV12 = [f"{k}{i}" for k in KINDS for i in (1, 2)]
+LV3 = [f"{k}3" for k in KINDS]
+SEED_METRICS = [("clean", "clean 화면 성공률", ["clean"]), ("combo", "복합(T) 성공률", ["combo"]),
+                ("robust", "강건성(1·2단계)", LV12), ("ood", "OOD(3단계)", LV3)]
+
+
+def seed_values(df: pd.DataFrame, algo: str, obs: str, key: str, conds: list[str]) -> np.ndarray:
+    sub = df[(df.algo == algo) & (df.obs == obs) & (df.cond.isin(conds))]
+    return sub.groupby("seed")[key].mean().sort_index().values * 100
+
+
+def boot_mean_ci(x: np.ndarray, n: int = 5000, seed: int = 0):
+    if len(x) < 2:
+        return (np.nan, np.nan)
+    rng = np.random.default_rng(seed)
+    m = rng.choice(x, size=(n, len(x)), replace=True).mean(axis=1)
+    return tuple(np.percentile(m, [2.5, 97.5]))
+
+
+def boot_diff_ci(a: np.ndarray, b: np.ndarray, n: int = 5000, seed: int = 0):
+    """평균 차이(a - b)의 부트스트랩 95% CI (두 그룹의 시드를 각각 다시 뽑음)"""
+    if len(a) < 2 or len(b) < 2:
+        return (np.nan, np.nan)
+    rng = np.random.default_rng(seed)
+    d = rng.choice(a, (n, len(a))).mean(1) - rng.choice(b, (n, len(b))).mean(1)
+    return tuple(np.percentile(d, [2.5, 97.5]))
+
+
+def ppo_methods(df: pd.DataFrame):
+    return [m for m in methods_present(df) if m[0] == "ppo"]
+
+
+def fig6_seed_spread(df: pd.DataFrame, key: str, thr: int):
+    """PPO 방법별 시드 하나하나의 성공률(점) + 시드 평균(가로선) + 95% CI"""
+    ms = ppo_methods(df)
+    if not ms:
+        return
+    fig, axes = plt.subplots(1, len(SEED_METRICS), figsize=(4.2 * len(SEED_METRICS), 4), sharey=True)
+    rng = np.random.default_rng(0)
+    for ax, (_, title, conds) in zip(axes, SEED_METRICS):
+        for i, (algo, obs) in enumerate(ms):
+            v = seed_values(df, algo, obs, key, conds)
+            st = style(algo, obs)
+            ax.scatter(i + rng.uniform(-0.12, 0.12, len(v)), v, s=46, color=st["color"], marker=st["marker"],
+                       edgecolor="white", linewidth=1, zorder=3)
+            lo, hi = boot_mean_ci(v)
+            ax.plot([i - 0.25, i + 0.25], [v.mean(), v.mean()], color=TEXT, linewidth=2, zorder=4)
+            if not np.isnan(lo):
+                ax.plot([i, i], [lo, hi], color=TEXT2, linewidth=1.2, zorder=2)
+            ax.text(i + 0.28, v.mean(), f"{v.mean():.0f}", va="center", fontsize=8.5, color=TEXT)
+        ax.set_xticks(range(len(ms)), [f"{label(*m)}\n(n={len(seed_values(df, *m, key, ['clean']))})" for m in ms])
+        ax.set_title(title.replace("clean 화면 성공률", "Clean screen").replace("복합(T) 성공률", "Combined degradation")
+                     .replace("강건성(1·2단계)", "Levels 1-2 (in DR range)").replace("OOD(3단계)", "Level 3 (OOD)"), fontsize=10)
+        ax.set_xlim(-0.5, len(ms) - 0.3)
+        ax.set_ylim(-3, 103)
+        ax.grid(axis="x", visible=False)
+    axes[0].set_ylabel(f"Success rate per seed (%)  [score ≥ {thr:,}]")
+    fig.suptitle("Fig 6. PPO: one dot per seed, bar = seed mean, line = 95% bootstrap CI over seeds",
+                 fontweight="bold", color=TEXT, y=1.03)
+    fig.savefig(os.path.join(FIG_DIR, "fig6_seed_spread.png"))
+    plt.close(fig)
+
+
+def seed_table(df: pd.DataFrame, key: str, thr: int) -> list[str]:
+    ms = ppo_methods(df)
+    if not ms:
+        return []
+    out = [f"\n### 시드 수준 비교 — PPO (시드 하나 = 관측 하나, 기준 {thr:,}점)\n",
+           "평균 ± 표준편차 [시드 단위 부트스트랩 95% CI] (최소–최대)\n",
+           "| 방법 | 시드 수 | " + " | ".join(t for _, t, _ in SEED_METRICS) + " |\n|:---|:---:|" + ":---:|" * len(SEED_METRICS)]
+    for algo, obs in ms:
+        cells = []
+        for _, _, conds in SEED_METRICS:
+            v = seed_values(df, algo, obs, key, conds)
+            lo, hi = boot_mean_ci(v)
+            sd = v.std(ddof=1) if len(v) > 1 else 0
+            cells.append(f"{v.mean():.0f} ± {sd:.0f} [{lo:.0f}–{hi:.0f}] ({v.min():.0f}–{v.max():.0f})")
+        n = len(seed_values(df, algo, obs, key, ["clean"]))
+        out.append(f"| **{label(algo, obs)}** | {n} | " + " | ".join(cells) + " |")
+    base = ("ppo", "clean")
+    if base in ms:
+        out.append(f"\n**PPO-clean 대비 차이** (평균 차이 %p [부트스트랩 95% CI], 그리고 'PPO-clean 평균보다 높은 시드 수')\n")
+        out.append("| 방법 | " + " | ".join(t for _, t, _ in SEED_METRICS) + " |\n|:---|" + ":---:|" * len(SEED_METRICS))
+        for algo, obs in ms:
+            if (algo, obs) == base:
+                continue
+            cells = []
+            for _, _, conds in SEED_METRICS:
+                a = seed_values(df, algo, obs, key, conds)
+                b = seed_values(df, *base, key, conds)
+                lo, hi = boot_diff_ci(a, b)
+                above = int((a > b.mean()).sum())
+                cells.append(f"{a.mean()-b.mean():+.0f} [{lo:+.0f}, {hi:+.0f}] · {above}/{len(a)}")
+            out.append(f"| {label(algo, obs)} | " + " | ".join(cells) + " |")
+        out.append("\n(CI가 0을 포함하지 않으면 시드를 바꿔도 같은 방향의 차이가 나올 가능성이 높다는 뜻. 시드 5개 수준의 작은 표본이므로 참고용)")
+    return out
+
+
+# ---------------------------------------------------------------------------
 def tables(df: pd.DataFrame, key: str, thr: int, rule: str, greedy_vb: pd.DataFrame | None = None) -> str:
     out = [f"> 성공 판정: **{rule}**  (주 기준 {HI:,}점 / 보조 기준 {LO:,}점, 계획서 4.4절)\n"]
     if greedy_vb is not None and len(greedy_vb):
@@ -330,17 +435,20 @@ def tables(df: pd.DataFrame, key: str, thr: int, rule: str, greedy_vb: pd.DataFr
 
     # 3) 시드별
     out.append(f"\n### 시드별 성공률 (clean / 복합 T, 기준 {thr:,}점)\n")
-    out.append("| 방법 | " + " | ".join(f"시드 {s}" for s in range(3)) + " |\n|:---|:---:|:---:|:---:|")
+    max_seed = int(df[~df.algo.isin(["random", "fixed"])].seed.max()) + 1
+    out.append("| 방법 | " + " | ".join(f"시드 {s}" for s in range(max_seed)) + " |\n|:---|" + ":---:|" * max_seed)
     for algo, obs in methods_present(df):
         sub = df[(df.algo == algo) & (df.obs == obs)]
         cells = []
-        for s in range(3):
+        for s in range(max_seed):
             ss = sub[sub.seed == s]
             if len(ss) == 0:
                 cells.append("—")
             else:
                 cells.append(f"{ss[ss.cond=='clean'][key].mean()*100:.0f}% / {ss[ss.cond=='combo'][key].mean()*100:.0f}%")
         out.append(f"| {label(algo, obs)} | " + " | ".join(cells) + " |")
+
+    out.extend(seed_table(df, key, thr))
 
     # 4) 조건별 전체
     conds = list(all_conditions().keys())
@@ -378,6 +486,7 @@ def main():
     fig2_bars(df, key, thr)
     fig3_levels(df, key, thr)
     fig4_heatmap(df)
+    fig6_seed_spread(df, key, thr)
     md = tables(df, key, thr, rule, greedy_vb)
     with open(os.path.join(ROOT, "results", "results_table.md"), "w", encoding="utf-8") as f:
         f.write(md)

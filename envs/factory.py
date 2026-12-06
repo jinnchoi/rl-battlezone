@@ -18,7 +18,7 @@ from stable_baselines3.common.atari_wrappers import AtariWrapper
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv, VecFrameStack
 
-from envs.degradation import DegradeWrapper
+from envs.degradation import DR50_CLEAN_PROB, DegradeWrapper
 
 gym.register_envs(ale_py)
 
@@ -41,6 +41,8 @@ def _make_one(rank: int, seed: int, degrade: dict | str | None, train: bool,
                            terminal_on_life_loss=train, clip_reward=train)
         if degrade == "dr":
             env = DegradeWrapper(env, mode="dr", seed=seed * 1000 + rank)
+        elif degrade == "dr50":
+            env = DegradeWrapper(env, mode="dr", seed=seed * 1000 + rank, clean_prob=DR50_CLEAN_PROB)
         elif degrade:
             env = DegradeWrapper(env, cfg=degrade, mode="fixed", seed=seed * 1000 + rank)
         env.reset(seed=seed + rank)
@@ -51,7 +53,8 @@ def _make_one(rank: int, seed: int, degrade: dict | str | None, train: bool,
 
 def make_vec_env(n_envs: int = 1, seed: int = 0, degrade: dict | str | None = None,
                  train: bool = True, monitor_dir: str | None = None, subproc: bool = True):
-    """degrade: None/{}=깨끗한 관측, "dr"=도메인 랜덤화, dict=고정 열화 (예: {"noise": 20})"""
+    """degrade: None/{}=깨끗한 관측, "dr"=도메인 랜덤화, "dr50"=에피소드 50%는 깨끗한 화면인 DR,
+    dict=고정 열화 (예: {"noise": 20})"""
     if monitor_dir:
         os.makedirs(monitor_dir, exist_ok=True)
     fns = [_make_one(i, seed, degrade, train, monitor_dir) for i in range(n_envs)]

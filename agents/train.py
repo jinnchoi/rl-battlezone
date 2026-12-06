@@ -87,8 +87,9 @@ def parse_deadline(s: str | None) -> dt.datetime | None:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--algo", choices=ALGOS.keys(), required=True)
-    ap.add_argument("--obs", choices=["clean", "dr"], default="clean",
-                    help="clean=깨끗한 화면 학습 / dr=열화 무작위(시각 도메인 랜덤화) 학습")
+    ap.add_argument("--obs", choices=["clean", "dr", "dr50"], default="clean",
+                    help="clean=깨끗한 화면 학습 / dr=시각 도메인 랜덤화(깨끗한 화면 약 3%) / "
+                         "dr50=에피소드 50%는 깨끗한 화면인 DR (후속 실험)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--steps", type=int, default=2_000_000, help="에이전트 스텝 (1스텝 = 4프레임)")
     ap.add_argument("--deadline", default=None, help="이 시각(HH:MM)이 되면 학습 중단 후 저장")
@@ -118,7 +119,7 @@ def main():
     os.makedirs(model_dir, exist_ok=True)
 
     env = make_vec_env(n_envs=n_envs, seed=args.seed,
-                       degrade=("dr" if args.obs == "dr" else None),
+                       degrade=(None if args.obs == "clean" else args.obs),
                        train=True, monitor_dir=log_dir)
 
     model = Algo("CnnPolicy", env, seed=args.seed, verbose=0, device=args.device,

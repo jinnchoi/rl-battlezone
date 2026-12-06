@@ -41,6 +41,8 @@ DR_RANGE = {
     "brightness": (0.45, 1.0),
 }
 DR_ACTIVE_PROB = 0.5
+# 위 분포에서 열화가 하나도 안 켜질 확률 = 0.5^5 ≈ 3%. 후속 실험(dr50)은 에피소드의 50%를 깨끗한 화면으로 고정한다.
+DR50_CLEAN_PROB = 0.5
 
 
 def all_conditions() -> dict[str, dict[str, float]]:
@@ -65,16 +67,19 @@ class DegradeWrapper(gym.ObservationWrapper):
 
     mode="fixed": cfg의 열화를 항상 적용 (평가)
     mode="dr"   : reset마다 열화 종류·강도를 새로 추출 (도메인 랜덤화 학습)
+                  clean_prob > 0 이면 그 확률로 열화 없는 깨끗한 화면 에피소드 (후속 실험 dr50)
     """
 
     def __init__(self, env: gym.Env, cfg: dict[str, float] | None = None,
-                 mode: str = "fixed", seed: int = 0, occlusion_move_every: int = 100):
+                 mode: str = "fixed", seed: int = 0, occlusion_move_every: int = 100,
+                 clean_prob: float = 0.0):
         super().__init__(env)
         assert mode in ("fixed", "dr")
         self.mode = mode
         self.cfg = dict(cfg or {})
         self.rng = np.random.default_rng(seed)
         self.occ_every = occlusion_move_every
+        self.clean_prob = clean_prob
         self._prev = None
         self._t = 0
         self._box = None
@@ -96,7 +101,11 @@ class DegradeWrapper(gym.ObservationWrapper):
 
     def reset(self, **kwargs):
         if self.mode == "dr":
-            self.cfg = self._sample_dr_cfg()
+            # clean_prob=0(기존 dr)일 때는 난수를 추가로 쓰지 않아 기존 실험과 동일한 난수 흐름 유지
+            if self.clean_prob > 0 and self.rng.random() < self.clean_prob:
+                self.cfg = {}
+            else:
+                self.cfg = self._sample_dr_cfg()
         obs, info = self.env.reset(**kwargs)
         self._prev, self._t, self._box = None, 0, None
         info = dict(info)
